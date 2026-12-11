@@ -1,0 +1,23 @@
+## Interface: 16001
+## Title: Drive-By Buffs Forever
+## Notes: Counts the buffs you give to (and get from) strangers outside your group. Leaderboards for nearby players, your guild and friends.
+## Version: 0.5.0
+## Author: David-A-Phillips
+## X-License: GPL-3.0
+## SavedVariables: DriveByBuffsDB
+## SavedVariablesPerCharacter: DriveByBuffsCharDB
+## IconTexture: Interface\Icons\Spell_Holy_WordFortitude
+## AddonCompartmentFunc: DriveByBuffs_OnCompartmentClick
+
+Core.lua
+Comm.lua
+Widgets.lua
+Achievements.lua
+Toast.lua
+Window.lua
+Highlights.lua
+Leaderboard.lua
+Buffery.lua
+Minimap.lua
+Inspect.lua
+Options.lua
