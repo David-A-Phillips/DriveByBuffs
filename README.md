@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="logo.png" alt="Drive-By Buffs logo: an orc in a golden hot rod tossing a glowing winged-heart buff to a tauren by the road" width="256">
-</p>
-
 # Drive-By Buffs Forever
 
 A World of Warcraft: Forever addon for the buffs you give strangers just because. It counts the buffs you hand out to players outside your group, and the ones strangers hand you, then ranks you against other addon users nearby, in your guild and on your friends list.
