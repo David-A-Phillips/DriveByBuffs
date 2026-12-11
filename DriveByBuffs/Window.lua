@@ -192,28 +192,29 @@ table.insert(DBB.PAGES, { key = "about", title = "About", build = function(paren
     local body = UI.Label(parent, table.concat({
         "|cffffd100What's a drive-by buff?|r",
         "You're running past someone, they're not in your group, and you throw them a Fortitude, "
-            .. "an Arcane Intellect, a Mark of the Wild, a Blessing, or even a scroll. No reason. That's a drive-by.",
-        "",
-        "|cffffd100What doesn't count|r",
-        "Routine party and raid buffing. Anyone in your group or raid is never counted, so this tracks "
-            .. "kindness to strangers, not your buff duty.",
+            .. "an Arcane Intellect, a Mark of the Wild, a Blessing, or even a scroll. No reason. That's a drive-by. "
+            .. "Routine party and raid buffing never counts: this tracks kindness to strangers, not buff duty.",
         "",
         "|cffffd100Keeping it fair|r",
-        "- The buff has to land fresh. Topping up a buff they already have doesn't count.",
-        "- Buffing the same player with the same buff again only counts after 90% of its duration has passed.",
-        "- Buffs you receive follow the same rules, so it doesn't matter whether the other player has the addon.",
+        "A buff has to land fresh; topping one up doesn't count. Buffing the same player with the same buff "
+            .. "only counts again after 90% of its duration. Buffs you receive follow the same rules, whether "
+            .. "or not the other player has the addon.",
         "",
-        "|cffffd100Leaderboards|r",
-        "Other Drive-By Buffs users nearby, in your guild and on your friends list show up on the "
-            .. "leaderboards. Every character keeps its own numbers.",
-        "",
-        "|cffffd100Tips|r",
-        "Right-click a name to whisper or invite. Hover a player with the addon to see their numbers, "
-            .. "or inspect them for their highlights. Type /dbb help for commands.",
+        "|cffffd100Getting around|r",
+        "The buff queue lines up strangers missing your buffs: click it or press its key. Other addon users "
+            .. "nearby, in your guild and on your friends list fill the leaderboards. Right-click a name to "
+            .. "whisper or invite, hover a player to see your history together, and type /dbb help for commands.",
     }, "\n"), "GameFontHighlightSmall")
     body:SetPoint("TOPLEFT", tagline, "BOTTOMLEFT", 0, -16)
     body:SetWidth(width - 24)
     body:SetSpacing(2)
+
+    local newHeader = UI.Label(parent, "What's new", "GameFontNormal")
+    newHeader:SetPoint("TOPLEFT", body, "BOTTOMLEFT", 0, -18)
+    local news = UI.Label(parent, DBB.WhatsNewText and DBB.WhatsNewText(2) or "", "GameFontHighlightSmall")
+    news:SetPoint("TOPLEFT", newHeader, "BOTTOMLEFT", 0, -6)
+    news:SetWidth(width - 24)
+    news:SetSpacing(2)
 
     local opts = UI.Button(parent, "Options", 100, function() DBB.OpenOptions() end)
     opts:SetPoint("BOTTOMLEFT", 8, 8)

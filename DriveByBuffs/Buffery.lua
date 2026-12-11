@@ -4,7 +4,9 @@ local ADDON, ns = ...
 local DBB = ns.DBB
 local UI = DBB.UI
 
-local ICON = 40
+local ICON = 56       -- icon size
+local CELL_W = 76     -- icon plus room for its name
+local CELL_H = ICON + 30
 local GAP = 8
 
 -- Border colors: given only, gotten only, both
@@ -93,7 +95,7 @@ table.insert(DBB.PAGES, { key = "buffery", title = "Buffery", build = function(p
         filterButtons[#filterButtons + 1] = b
         prev = b
     end
-    local sortDD = UI.Chooser(parent, 150, function() return SORTS end,
+    local sortDD = UI.Chooser(parent, 150, function() return UI.KeyLabelOptions(SORTS) end,
         function() return st.sort end,
         function(v) st.sort = v; Rebuild() end)
     sortDD:SetPoint("TOPRIGHT", -8, -106)
@@ -112,7 +114,7 @@ table.insert(DBB.PAGES, { key = "buffery", title = "Buffery", build = function(p
     scroll:SetPoint("TOPLEFT", 0, -152)
     scroll:SetPoint("BOTTOMRIGHT", -24, 0)
     local gridW = width - 30
-    local perRow = math.max(1, math.floor((gridW - 8 + GAP) / (ICON + GAP)))
+    local perRow = math.max(1, math.floor((gridW - 8 + GAP) / (CELL_W + GAP)))
     content:SetSize(gridW, 10)
 
     local empty = UI.Label(content, "", "GameFontDisable")
@@ -124,14 +126,21 @@ table.insert(DBB.PAGES, { key = "buffery", title = "Buffery", build = function(p
     local function Cell(i)
         if cells[i] then return cells[i] end
         local b = CreateFrame("Frame", nil, content)
-        b:SetSize(ICON, ICON)
-        b.border = b:CreateTexture(nil, "BACKGROUND")
-        b.border:SetPoint("TOPLEFT", -2, 2)
-        b.border:SetPoint("BOTTOMRIGHT", 2, -2)
+        b:SetSize(CELL_W, CELL_H)
         b.icon = UI.Icon(b, ICON)
-        b.icon:SetPoint("CENTER")
-        b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-        b.count:SetPoint("BOTTOMRIGHT", -2, 2)
+        b.icon:SetPoint("TOP", 0, -2)
+        b.border = b:CreateTexture(nil, "BACKGROUND")
+        b.border:SetPoint("TOPLEFT", b.icon, "TOPLEFT", -2, 2)
+        b.border:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 2, -2)
+        b.count = b:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+        b.count:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", -2, 2)
+        b.name = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.name:SetPoint("TOP", b.icon, "BOTTOM", 0, -4)
+        b.name:SetWidth(CELL_W)
+        b.name:SetJustifyH("CENTER")
+        b.name:SetJustifyV("TOP")
+        b.name:SetWordWrap(true)
+        if b.name.SetMaxLines then b.name:SetMaxLines(2) end
         b:EnableMouse(true)
         b:SetScript("OnEnter", function(self)
             local e = self.entry
@@ -175,7 +184,8 @@ table.insert(DBB.PAGES, { key = "buffery", title = "Buffery", build = function(p
             b.entry = e
             local col, row = (i - 1) % perRow, math.floor((i - 1) / perRow)
             b:ClearAllPoints()
-            b:SetPoint("TOPLEFT", 6 + col * (ICON + GAP), -6 - row * (ICON + GAP))
+            b:SetPoint("TOPLEFT", 6 + col * (CELL_W + GAP), -6 - row * (CELL_H + GAP))
+            b.name:SetText(e.name)
             b.icon:SetTexture(e.c.icon or DBB:BuffIcon(s, e.name))
             local hasG, hasR = (e.c.g or 0) > 0, (e.c.r or 0) > 0
             local color = (hasG and hasR) and COLOR_BOTH or (hasG and COLOR_GIVEN or COLOR_GOTTEN)
@@ -187,7 +197,7 @@ table.insert(DBB.PAGES, { key = "buffery", title = "Buffery", build = function(p
         end
         for i = #list + 1, #cells do cells[i]:Hide() end
         local rows = math.ceil(#list / perRow)
-        content:SetHeight(math.max(rows * (ICON + GAP) + 12, 60))
+        content:SetHeight(math.max(rows * (CELL_H + GAP) + 12, 60))
         content:SetWidth(math.max(scroll:GetWidth(), 100))
         local emptyText = {
             both = "Your Buffery is empty. Buff a stranger (or get buffed) to start your collection!",

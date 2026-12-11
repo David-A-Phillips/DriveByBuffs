@@ -38,9 +38,11 @@ local function StatsLines(s)
     return string.format(
         "Given:  |cffffd100%s|r lifetime,  |cffffd100%s|r last 7 days,  %s to addon users\n"
         .. "Received:  |cffffd100%s|r lifetime,  |cffffd100%s|r last 7 days,  %s from addon users\n"
+        .. "Thank-yous:  |cffffd100%s|r received,  %s given\n"
         .. "Repeats not counted (90%% rule):  %s",
         DBB.Commas(l.given), DBB.Commas(wg), DBB.Commas(l.givenToUsers or 0),
-        DBB.Commas(l.received), DBB.Commas(wr), DBB.Commas(l.receivedFromUsers or 0), DBB.Commas(s.blocked or 0))
+        DBB.Commas(l.received), DBB.Commas(wr), DBB.Commas(l.receivedFromUsers or 0),
+        DBB.Commas(l.thanks or 0), DBB.Commas(l.thanksGiven or 0), DBB.Commas(s.blocked or 0))
 end
 
 local function RecentLines(s, n)
@@ -151,9 +153,170 @@ function DBB.BuildOptions()
         msgLabel:SetAlpha(on and 1 or 0.5)
     end
 
+    local thank = Checkbox(page, "Thank strangers who buff you",
+        "Does /thank at a player outside your group when their buff counts as a drive-by. "
+        .. "At most once per player every 5 minutes.",
+        function() return db.autoThank end, function(v) db.autoThank = v end)
+    thank:SetPoint("TOPLEFT", msgLabel, "BOTTOMLEFT", -32, -10)
+
+    -- Buff queue
+    local hq = Label(page, "Buff queue", "GameFontNormalLarge")
+    hq:SetPoint("TOPLEFT", thank, "BOTTOMLEFT", 4, -18)
+    local qNote = Label(page, "Lists strangers near you who are missing one of your buffs. Click it, or press "
+        .. "its key, to buff the first one; keep pressing to work through the queue. It hides in combat, "
+        .. "because the game locks click-to-cast buttons then. Drag it to move it. It sees your target, mouseover and players "
+        .. "with nameplates showing, so turn on friendly nameplates to find more people.", "GameFontHighlightSmall")
+    qNote:SetPoint("TOPLEFT", hq, "BOTTOMLEFT", 0, -6)
+    qNote:SetWidth(560)
+    local q = function() return db.queue end
+    local qOn = Checkbox(page, "Show the buff queue", nil,
+        function() return q().enabled end, function(v) q().enabled = v; if DBB.UpdateQueue then DBB.UpdateQueue() end end)
+    qOn:SetPoint("TOPLEFT", qNote, "BOTTOMLEFT", -4, -6)
+    local qMount = Checkbox(page, "Hide while mounted", nil,
+        function() return q().hideMounted end, function(v) q().hideMounted = v end)
+    qMount:SetPoint("TOPLEFT", qOn, "BOTTOMLEFT", 0, -2)
+
+    local PCTS = {}
+    for p = 5, 80, 5 do PCTS[#PCTS + 1] = { p .. "%", p } end
+    local qLow = Checkbox(page, "Hide when my mana is below", nil,
+        function() return q().hideLowMana end, function(v) q().hideLowMana = v end)
+    qLow:SetPoint("TOPLEFT", qMount, "BOTTOMLEFT", 0, -2)
+    local lowDD = UI.Chooser(page, 90, function() return PCTS end,
+        function() return q().minMana end, function(v) q().minMana = v end)
+    lowDD:SetPoint("LEFT", qLow, "RIGHT", 210, 0)
+
+    local qRes = Checkbox(page, "Keep a mana reserve of",
+        "Don't suggest a buff if casting it would leave you below this much mana.",
+        function() return q().reserveMana end, function(v) q().reserveMana = v end)
+    qRes:SetPoint("TOPLEFT", qLow, "BOTTOMLEFT", 0, -4)
+    local resDD = UI.Chooser(page, 90, function() return PCTS end,
+        function() return q().reservePct end, function(v) q().reservePct = v end)
+    resDD:SetPoint("LEFT", qRes, "RIGHT", 210, 0)
+
+    local qPvP = Checkbox(page, "Skip PvP-flagged players when I'm not flagged",
+        "Buffing a PvP-flagged player flags you for PvP too.",
+        function() return q().skipPvP end, function(v) q().skipPvP = v end)
+    qPvP:SetPoint("TOPLEFT", qRes, "BOTTOMLEFT", 0, -4)
+    local qAFK = Checkbox(page, "Skip AFK players", "When off, AFK players go to the end of the queue.",
+        function() return q().skipAFK end, function(v) q().skipAFK = v end)
+    qAFK:SetPoint("TOPLEFT", qPvP, "BOTTOMLEFT", 0, -2)
+    local qFavor = Checkbox(page, "Put players who buffed me first",
+        "Strangers who gave you a drive-by buff in the last 30 minutes jump to the front, tagged \"buffed you!\".",
+        function() return q().returnFavor end, function(v) q().returnFavor = v end)
+    qFavor:SetPoint("TOPLEFT", qAFK, "BOTTOMLEFT", 0, -2)
+    local qEat = Checkbox(page, "Hide while eating or drinking", nil,
+        function() return q().hideEating end, function(v) q().hideEating = v end)
+    qEat:SetPoint("TOPLEFT", qFavor, "BOTTOMLEFT", 0, -2)
+    refreshers[#refreshers + 1] = function()
+        lowDD:SetAlpha(q().hideLowMana and 1 or 0.5)
+        resDD:SetAlpha(q().reserveMana and 1 or 0.5)
+    end
+
+    -- Look and position
+    local ROWS = { { "None (only the next player)", 0 } }
+    for n = 1, 10 do ROWS[#ROWS + 1] = { n .. (n == 1 and " player" or " players"), n } end
+    local rowsLabel = Label(page, "Also list", "GameFontHighlightSmall")
+    rowsLabel:SetPoint("TOPLEFT", qEat, "BOTTOMLEFT", 32, -12)
+    local rowsDD = UI.Chooser(page, 200, function() return ROWS end,
+        function() return q().maxRows end,
+        function(v) q().maxRows = v; if DBB.UpdateQueue then DBB.UpdateQueue() end end)
+    rowsDD:SetPoint("LEFT", rowsLabel, "RIGHT", 12, 0)
+    local growLabel = Label(page, "Grow", "GameFontHighlightSmall")
+    growLabel:SetPoint("LEFT", rowsDD, "RIGHT", 20, 0)
+    local growDD = UI.Chooser(page, 100, function() return { { "Up", "up" }, { "Down", "down" } } end,
+        function() return q().grow end,
+        function(v) q().grow = v; if DBB.QueueLayoutChanged then DBB:QueueLayoutChanged() end end)
+    growDD:SetPoint("LEFT", growLabel, "RIGHT", 12, 0)
+    UI.Tooltip(growDD, "Grow", "Up keeps the next player at the bottom and lists the rest above it. "
+        .. "Down keeps it at the top.")
+
+    local qLock = Checkbox(page, "Lock the queue in place", "When unlocked, drag it anywhere to move it.",
+        function() return q().locked end, function(v) q().locked = v end)
+    qLock:SetPoint("TOPLEFT", qEat, "BOTTOMLEFT", 0, -40)
+    local qFade = Checkbox(page, "Fade it when the mouse isn't over it", nil,
+        function() return q().fade end, function(v) q().fade = v end)
+    qFade:SetPoint("TOPLEFT", qLock, "BOTTOMLEFT", 0, -2)
+
+    -- Which buffs to cast (your class only)
+    local className, classFile = UnitClass("player")
+    local bLabel = Label(page, "Buffs to offer"
+        .. (className and (" (" .. DBB.ClassColored(className, classFile) .. ")") or ""), "GameFontNormal")
+    bLabel:SetPoint("TOPLEFT", qFade, "BOTTOMLEFT", 4, -10)
+    local last = bLabel
+    local mine = DBB.MyQueueBuffs and DBB.MyQueueBuffs() or {}
+    if #mine == 0 then
+        local none = Label(page, "|cff888888Your class has no buffs for the queue.|r", "GameFontHighlightSmall")
+        none:SetPoint("TOPLEFT", bLabel, "BOTTOMLEFT", 0, -6)
+        last = none
+    end
+    for i, b in ipairs(mine) do
+        local cb = Checkbox(page, "|T" .. DBB.QueueBuffIcon(b) .. ":16|t " .. DBB.QueueBuffName(b), nil,
+            function() return DBB.QueueBuffEnabled(b) end, function(v) db.queue.buffs[b.key] = v end)
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        cb:SetPoint("TOPLEFT", bLabel, "BOTTOMLEFT", -4 + col * 260, -4 - row * 28)
+        refreshers[#refreshers + 1] = function() cb:SetAlpha(DBB.QueueBuffKnown(b) and 1 or 0.45) end
+    end
+    if #mine > 0 then
+        local note = Label(page, "|cff888888Faded buffs aren't learned yet. Paladins give each player one Blessing: "
+            .. "Kings first, then Wisdom for mana users and Might for everyone else.|r", "GameFontHighlightSmall")
+        note:SetPoint("TOPLEFT", bLabel, "BOTTOMLEFT", 0, -10 - math.ceil(#mine / 2) * 28)
+        note:SetWidth(560)
+        last = note
+    end
+
+    -- Keybind and position
+    local keyBtn = Button(page, "", 200, nil)
+    keyBtn:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -10)
+    local capturing = false
+    local function keyText()
+        if capturing then return "Press a key... (Esc cancels)" end
+        local k = DBB.QueueKeyText and DBB.QueueKeyText()
+        return k and ("Keybind: " .. k) or "Set keybind"
+    end
+    keyBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    keyBtn:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then
+            DBB.SetQueueKey(nil)
+            capturing = false
+        else
+            capturing = not capturing
+        end
+        self:EnableKeyboard(capturing)
+        self:SetText(keyText())
+    end)
+    keyBtn:SetScript("OnKeyDown", function(self, key)
+        if not capturing then return end
+        if key == "ESCAPE" then
+            capturing = false
+        elseif key:find("SHIFT") or key:find("CTRL") or key:find("ALT") then
+            return -- wait for the real key
+        else
+            local combo = (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "")
+                .. (IsShiftKeyDown() and "SHIFT-" or "") .. key
+            DBB.SetQueueKey(combo)
+            capturing = false
+        end
+        self:EnableKeyboard(false)
+        self:SetText(keyText())
+    end)
+    UI.Tooltip(keyBtn, "Buff queue keybind", "Left-click, then press a key. Right-click to clear. "
+        .. "Also under Key Bindings > AddOns > Drive-By Buffs.")
+    refreshers[#refreshers + 1] = function() keyBtn:SetText(keyText()) end
+
+    local moveBtn = Button(page, "Show placeholder", 140, function(self)
+        local on = DBB.ToggleQueuePreview and DBB:ToggleQueuePreview()
+        self:SetText(on and "Hide placeholder" or "Show placeholder")
+    end)
+    UI.Tooltip(moveBtn, "Show placeholder", "Shows the queue even when nobody needs a buff, so you can drag it into place and see its size.")
+    moveBtn:SetPoint("LEFT", keyBtn, "RIGHT", 8, 0)
+    local resetBtn = Button(page, "Reset position", 120, function()
+        if DBB.ResetQueuePosition then DBB:ResetQueuePosition() end
+    end)
+    resetBtn:SetPoint("LEFT", moveBtn, "RIGHT", 8, 0)
+
     -- Rules
     local h3 = Label(page, "What counts", "GameFontNormalLarge")
-    h3:SetPoint("TOPLEFT", msgLabel, "BOTTOMLEFT", -28, -22)
+    h3:SetPoint("TOPLEFT", keyBtn, "BOTTOMLEFT", 0, -22)
     local rules = Label(page,
         "A buff counts when it lands fresh on a player outside your party or raid. Refreshing a buff "
         .. "they already have doesn't count, and buffing the same player with the same buff again "

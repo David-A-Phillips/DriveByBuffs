@@ -63,6 +63,9 @@ DBB.ACHIEVEMENTS = {
     { key = "primeTime", category = "Giving", name = "Prime Time", icon = "Interface\\Icons\\Spell_Holy_Heal",
       desc = "Buff %s different players within 60 seconds", tiers = { 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37 },
       value = function(s) return s.bestMinute or 0 end },
+    { key = "thanks", category = "Giving", name = "Beloved", icon = "Interface\\Icons\\INV_ValentinesCard02",
+      desc = "Get thanked %s times for your drive-by buffs", tiers = { 1, 5, 10, 25, 50, 100, 250, 500, 1000, 5000 },
+      value = function(s) return s.lifetime.thanks or 0 end },
     { key = "scrolls", category = "Giving", name = "Scroll Slinger", icon = "Interface\\Icons\\INV_Scroll_07",
       desc = "Give %s scroll buffs to strangers", tiers = { 5, 25, 100, 500, 1000, 5000 },
       value = function(s) return s.lifetime.scrollsGiven or 0 end },
@@ -104,6 +107,86 @@ table.insert(DBB.ACHIEVEMENTS, {
     end,
 })
 
+-- Explorer: buff a stranger in every zone of a continent. Zones are matched by
+-- map ID, or by name in case this client numbers its maps differently.
+DBB.ZONES = {
+    kalimdor = { name = "Kalimdor", zones = {
+        { 1440, "Ashenvale" }, { 1447, "Azshara" }, { 1439, "Darkshore" }, { 1457, "Darnassus" },
+        { 1443, "Desolace" }, { 1411, "Durotar" }, { 1445, "Dustwallow Marsh" }, { 1448, "Felwood" },
+        { 1444, "Feralas" }, { 1450, "Moonglade" }, { 1412, "Mulgore" }, { 1454, "Orgrimmar" },
+        { 1451, "Silithus" }, { 1442, "Stonetalon Mountains" }, { 1446, "Tanaris" }, { 1438, "Teldrassil" },
+        { 1413, "The Barrens" }, { 1441, "Thousand Needles" }, { 1456, "Thunder Bluff" },
+        { 1449, "Un'Goro Crater" }, { 1452, "Winterspring" },
+    } },
+    eastern = { name = "the Eastern Kingdoms", zones = {
+        { 1416, "Alterac Mountains" }, { 1417, "Arathi Highlands" }, { 1418, "Badlands" },
+        { 1419, "Blasted Lands" }, { 1428, "Burning Steppes" }, { 1430, "Deadwind Pass" },
+        { 1426, "Dun Morogh" }, { 1431, "Duskwood" }, { 1423, "Eastern Plaguelands" },
+        { 1429, "Elwynn Forest" }, { 1424, "Hillsbrad Foothills" }, { 1455, "Ironforge" },
+        { 1432, "Loch Modan" }, { 1433, "Redridge Mountains" }, { 1427, "Searing Gorge" },
+        { 1421, "Silverpine Forest" }, { 1453, "Stormwind City" }, { 1434, "Stranglethorn Vale" },
+        { 1435, "Swamp of Sorrows" }, { 1425, "The Hinterlands" }, { 1420, "Tirisfal Glades" },
+        { 1458, "Undercity" }, { 1422, "Western Plaguelands" }, { 1436, "Westfall" }, { 1437, "Wetlands" },
+    } },
+}
+
+local function ZoneDisplayName(z)
+    if C_Map and C_Map.GetMapInfo then
+        local ok, info = pcall(C_Map.GetMapInfo, z[1])
+        if ok and type(info) == "table" and type(info.name) == "string" and not DBB.IsSecret(info.name) then
+            return info.name
+        end
+    end
+    return z[2]
+end
+
+local function ZoneDone(s, z)
+    local ids, names = s.zones or {}, s.zoneNames or {}
+    return ids[z[1]] or names[z[2]] or names[ZoneDisplayName(z)] or false
+end
+
+function DBB.ZoneCount(s, continent)
+    local n = 0
+    for _, z in ipairs(DBB.ZONES[continent].zones) do
+        if ZoneDone(s, z) then n = n + 1 end
+    end
+    return n
+end
+
+-- Zones of a continent you haven't buffed anyone in yet.
+function DBB.MissingZones(continent, stats)
+    stats = stats or DBB.cdb
+    local out = {}
+    for _, z in ipairs(DBB.ZONES[continent].zones) do
+        if not ZoneDone(stats, z) then out[#out + 1] = ZoneDisplayName(z) end
+    end
+    table.sort(out)
+    return table.concat(out, ", ")
+end
+
+for _, key in ipairs({ "kalimdor", "eastern" }) do
+    local c = DBB.ZONES[key]
+    table.insert(DBB.ACHIEVEMENTS, {
+        key = "zones_" .. key, category = "Explorer", continent = key,
+        name = key == "kalimdor" and "Kalimdor Drive-Thru" or "Eastern Kingdoms Drive-Thru",
+        icon = key == "kalimdor" and "Interface\\Icons\\INV_Misc_Map_01" or "Interface\\Icons\\INV_Misc_Map02",
+        desc = "Buff a stranger in all %s zones of " .. c.name, tiers = { #c.zones },
+        value = function(s) return DBB.ZoneCount(s, key) end,
+    })
+end
+table.insert(DBB.ACHIEVEMENTS, {
+    key = "worldWide", category = "Explorer", name = "World Wide Buff",
+    icon = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    desc = "Earn both Drive-Thru achievements", tiers = { 2 },
+    value = function(s)
+        local n = 0
+        for _, key in ipairs({ "kalimdor", "eastern" }) do
+            if DBB.ZoneCount(s, key) >= #DBB.ZONES[key].zones then n = n + 1 end
+        end
+        return n
+    end,
+})
+
 -- Secret: hidden until earned.
 table.insert(DBB.ACHIEVEMENTS, {
     key = "creator", category = "Secret", secret = true, name = "Met the Maker",
@@ -112,13 +195,14 @@ table.insert(DBB.ACHIEVEMENTS, {
     value = function(s) return s.buffedCreator and 1 or 0 end,
 })
 
-DBB.ACHIEVEMENT_CATEGORIES = { "Giving", "Receiving", "Class Mastery", "Secret" }
+DBB.ACHIEVEMENT_CATEGORIES = { "Giving", "Receiving", "Class Mastery", "Explorer", "Secret" }
 
 -- Short codes for sharing achievements with other players (inspect).
 local CODES = {
     given = "gv", unique = "un", sameStreak = "ss", dayStreak = "ds", week = "wk", scrolls = "sc",
     variety = "va", received = "rc", uniqueReceived = "ur", varietyReceived = "vr",
-    classMastery = "cm", creator = "cr", primeTime = "pt",
+    classMastery = "cm", creator = "cr", primeTime = "pt", thanks = "ty",
+    zones_kalimdor = "zk", zones_eastern = "ze", worldWide = "zw",
 }
 DBB.ACHIEVEMENT_BY_CODE = {}
 for i, class in ipairs(DBB.CLASSES) do CODES["mastery_" .. class] = "m" .. i end
@@ -268,6 +352,10 @@ local function ShowTooltip(owner, a)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Levels still to buff: " .. DBB.MissingLevels(a.class), 0.8, 0.8, 0.8, true)
     end
+    if a.continent and nextGoal then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Zones still to go: " .. DBB.MissingZones(a.continent), 0.8, 0.8, 0.8, true)
+    end
     GameTooltip:Show()
 end
 
@@ -307,6 +395,13 @@ table.insert(DBB.PAGES, { key = "achievements", title = "Achievements", build = 
         r.title:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, -2)
         r.desc = UI.Label(r, "", "GameFontHighlightSmall")
         r.desc:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -4)
+        -- Keep text clear of the progress bar (200 wide on the right); long goals wrap.
+        local textW = (cw - 8) - 58 - 220
+        r.title:SetWidth(textW)
+        r.title:SetWordWrap(false)
+        r.desc:SetWidth(textW)
+        r.desc:SetWordWrap(true)
+        if r.desc.SetMaxLines then r.desc:SetMaxLines(2) end
         r.when = UI.Label(r, "", "GameFontDisableSmall")
         r.when:SetPoint("TOPRIGHT", -10, -8)
         r.when:SetJustifyH("RIGHT")

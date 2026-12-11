@@ -58,7 +58,7 @@ table.insert(DBB.PAGES, { key = "board", title = "Leaderboards", build = functio
     -- Sort + class
     local sortLabel = UI.Label(parent, "Sort", "GameFontNormalSmall")
     sortLabel:SetPoint("TOPLEFT", 6, -42)
-    local sortDD, sortRefresh = UI.Chooser(parent, 170, function() return DBB.SORTS end,
+    local sortDD, sortRefresh = UI.Chooser(parent, 170, function() return UI.KeyLabelOptions(DBB.SORTS) end,
         function() return St().sort end,
         function(v) St().sort = v; Rebuild() end)
     sortDD:SetPoint("LEFT", sortLabel, "RIGHT", 8, 0)

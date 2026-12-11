@@ -87,6 +87,13 @@ function UI.Chooser(parent, width, getOptions, getter, setter)
     return b, refresh
 end
 
+-- Turn a { { key, label }, ... } list into the { label, key } pairs UI.Chooser wants.
+function UI.KeyLabelOptions(list)
+    local out = {}
+    for i, e in ipairs(list) do out[i] = { e[2], e[1] } end
+    return out
+end
+
 -- A vertical scroll area. Returns scrollFrame, content frame.
 function UI.Scroll(parent)
     local scroll

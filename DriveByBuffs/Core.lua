@@ -264,9 +264,57 @@ end
 -- Stats
 ---------------------------------------------------------------------------
 
+-- Class buffs, for undoing ones another player cast that were counted as yours.
+local CLASS_BUFFS = {
+    PALADIN = { "^Blessing of ", "^Greater Blessing of ", " Aura$" },
+    PRIEST = { "^Power Word: Fortitude$", "^Prayer of ", "^Divine Spirit$", "^Shadow Protection$", "^Fear Ward$" },
+    MAGE = { "^Arcane Intellect$", "^Arcane Brilliance$", "^Amplify Magic$", "^Dampen Magic$" },
+    DRUID = { "^Mark of the Wild$", "^Gift of the Wild$", "^Thorns$" },
+    WARLOCK = { "^Unending Breath$", "^Detect .*Invisibility$" },
+    SHAMAN = { "^Water Breathing$", "^Water Walking$", " Totem$" },
+}
+local function OtherClassBuff(name, myClass)
+    for class, pats in pairs(CLASS_BUFFS) do
+        if class ~= myClass then
+            for _, p in ipairs(pats) do if name:find(p) then return true end end
+        end
+    end
+    return false
+end
+
+-- v0.6.0 fix: undo "given" buffs that only another class can cast.
+local function UndoForeignGiven(stats, myClass)
+    if stats.fixedForeign or not myClass then return end
+    stats.fixedForeign = true
+    for name, c in pairs(stats.collection or {}) do
+        if (c.g or 0) > 0 and OtherClassBuff(name, myClass) then
+            local k = stats.buffsGiven and stats.buffsGiven[name] or 0
+            if k > 0 then
+                stats.lifetime.given = math.max(0, stats.lifetime.given - k)
+                stats.buffsGiven[name] = nil
+                for _, d in pairs(stats.days or {}) do
+                    local n = d.gb and d.gb[name]
+                    if n then d.given = math.max(0, (d.given or 0) - n); d.gb[name] = nil end
+                end
+            end
+            c.g, c.gt = 0, nil
+            if (c.r or 0) == 0 then stats.collection[name] = nil end
+        end
+    end
+    for i = #(stats.recent or {}), 1, -1 do
+        local e = stats.recent[i]
+        if e.dir == "given" and e.buff and OtherClassBuff(e.buff, myClass) then table.remove(stats.recent, i) end
+    end
+end
+DBB.UndoForeignGiven = UndoForeignGiven
+
 local function NewStats()
     return {
-        lifetime = { given = 0, received = 0, givenToUsers = 0, receivedFromUsers = 0, scrollsGiven = 0 },
+        lifetime = { given = 0, received = 0, givenToUsers = 0, receivedFromUsers = 0, scrollsGiven = 0,
+                     thanks = 0, thanksGiven = 0 },
+        thankers = {},      -- [guid or name] = thank-yous from them
+        zones = {},         -- [uiMapID] = true where you've given a drive-by
+        zoneNames = {},     -- [zone name] = true (same, by name)
         days = {},          -- ["2026-12-10"] = { given = n, received = n, gb = { [buff] = n }, rb = { [buff] = n } }
         buffsGiven = {},    -- [buff] = lifetime count
         buffsReceived = {}, -- [buff] = lifetime count
@@ -728,11 +776,25 @@ function DBB:Record(dir, otherGUID, otherName, buff, duration, source, extra)
     local who = ClassColored(display or ShortName(otherName) or "someone", ClassOfGUID(otherGUID))
     Debug(string.format("%s %s %s via %s: %s", dir, buff, who, source, counted and "counted" or ("not counted, " .. why)))
     if counted then
-        if dir == "given" then DBB:MaybeEmote(extra.unit, display or otherName) end
+        if dir == "given" then
+            DBB:MaybeEmote(extra.unit, display or otherName)
+            DBB:NoteZone(cdb)
+        end
+        if DBB.OnDriveBy then DBB:OnDriveBy(dir, otherGUID, display or otherName, whisper or otherName, extra.unit) end
         if DBB.CheckAchievements then DBB:CheckAchievements(true) end
         if DBB.OnStatsChanged then DBB.OnStatsChanged() end
         if DBB.ShareSoon then DBB:ShareSoon() end
     end
+end
+
+-- Remember the zone of a counted drive-by, for the Explorer achievements.
+function DBB:NoteZone(stats)
+    stats.zones = stats.zones or {}
+    stats.zoneNames = stats.zoneNames or {}
+    local id = C_Map and C_Map.GetBestMapForUnit and SafeCall(C_Map.GetBestMapForUnit, "player")
+    if id then stats.zones[id] = true end
+    local name = GetRealZoneText and SafeCall(GetRealZoneText)
+    if name and name ~= "" then stats.zoneNames[name] = true end
 end
 
 function DBB:MyRecord()
@@ -929,12 +991,16 @@ local function Diff(old, new)
     return fresh
 end
 
+-- isFromPlayerOrPlayerPet means "cast by any player", not "cast by you", so it
+-- can't decide this on its own: a stranger's Blessing would count as yours.
 local function IsMine(r)
     if r.src then
         if r.src == "player" then return true end
         return SafeBool(UnitIsUnit, r.src, "player") == true
     end
-    return r.fromPlayer == true
+    -- No caster unit: only yours if it's a spell you actually know.
+    return r.fromPlayer == true and r.spellId ~= nil and IsPlayerSpell ~= nil
+        and SafeBool(IsPlayerSpell, r.spellId) == true
 end
 
 -- Buffs on you ---------------------------------------------------------------
@@ -1027,6 +1093,25 @@ local function PlayerUnitGUID(unit)
     return guid
 end
 
+-- Does this update add an aura from me? true also when it can't tell (hidden
+-- values), so those still go through the careful path.
+local function HasMineAdded(info)
+    if type(info) ~= "table" or IsSecret(info) then return true end
+    local full = info.isFullUpdate
+    if IsSecret(full) then return true end
+    if full then return false end
+    local added = info.addedAuras
+    if IsSecret(added) then return true end
+    if not added then return false end
+    for _, a in ipairs(added) do
+        if type(a) ~= "table" or IsSecret(a) then return true end
+        local src = a.sourceUnit
+        if IsSecret(src) then return true end
+        if src == "player" then return true end
+    end
+    return false
+end
+
 local function OnOtherUnitAura(unit, info)
     local guid = SafeCall(UnitGUID, unit)
     if not guid then othersDirty = true; return end -- GUID itself hidden
@@ -1034,6 +1119,9 @@ local function OnOtherUnitAura(unit, info)
     if not guid then return end
     local known = db and db.players[guid]
     if known then known.sighted = time() end -- seen in the world: they're online
+    -- Busy places fire these constantly. Only track players we already follow,
+    -- players you're looking at, or updates that carry one of your buffs.
+    if not unitAuras[guid] and unit:find("^nameplate") and not HasMineAdded(info) then return end
     local full, added, removed, secret = ReadUpdate(info)
     if secret then othersDirty = true; return end
 
@@ -1141,6 +1229,26 @@ local DEFAULTS = {
     window = {},
     board = { tab = "all", sort = "given", class = "ALL" },
     page = "highlights",
+    -- Buff queue: strangers nearby missing your buffs, click (or keybind) to cast
+    queue = {
+        enabled = true,
+        hideMounted = true,
+        hideLowMana = true,
+        minMana = 20,       -- percent
+        reserveMana = false, -- skip casts that would leave you below reservePct
+        reservePct = 25,
+        skipPvP = true,     -- don't flag yourself by buffing PvP-flagged players
+        buffs = {},         -- [key] = true/false; unset = the buff's default
+        maxRows = 4,        -- players listed under the next one (0 = none)
+        grow = "up",        -- "up" or "down"
+        locked = false,
+        fade = true,        -- fade when the mouse isn't over it
+        fadeAlpha = 0.5,
+        returnFavor = true, -- players who just buffed you go first
+        hideEating = true,
+        skipAFK = true,     -- off: AFK players go to the end of the queue
+    },
+    autoThank = false,      -- /thank strangers who buff you
 }
 
 function handlers.ADDON_LOADED(name)
@@ -1162,6 +1270,10 @@ function handlers.ADDON_LOADED(name)
     cdb = DriveByBuffsCharDB
     CopyDefaults(NewStats(), cdb)
     SeedCollection(cdb)
+    do
+        local ok, _, myClass = pcall(UnitClass, "player")
+        if ok then UndoForeignGiven(cdb, myClass) end
+    end
     cdb.whispered, cdb.emoted = nil, nil
     Prune(cdb)
     DBB.db, DBB.cdb = db, cdb
@@ -1186,6 +1298,9 @@ function handlers.PLAYER_LOGIN()
     SafeRegister("PLAYER_REGEN_ENABLED")
     if DBB.CreateMinimapButton then DBB:CreateMinimapButton() end
     if DBB.SetupInspect then DBB:SetupInspect() end
+    if DBB.SetupQueue then DBB:SetupQueue() end
+    if DBB.SetupThanks then DBB:SetupThanks() end
+    if DBB.CheckWelcome then C_Timer.After(3, function() DBB:CheckWelcome() end) end
     if DBB.CheckAchievements then C_Timer.After(5, function() DBB:CheckAchievements(true) end) end
 end
 
@@ -1228,6 +1343,8 @@ local HELP = {
     "|cffffff00/dbb minimap|r - show or hide the minimap button",
     "|cffffff00/dbb debug|r - print buff detection details to chat",
     "|cffffff00/dbb names|r - show how names are read (for bug reports)",
+    "|cffffff00/dbb queue|r - show what the buff queue sees and why it might be hidden",
+    "|cffffff00/dbb welcome|r - show the welcome window again",
 }
 
 function DBB.StatsText()
@@ -1299,6 +1416,10 @@ SlashCmdList.DRIVEBYBUFFS = function(msg)
         db.showMinimap = not db.showMinimap
         if DBB.UpdateMinimapButton then DBB:UpdateMinimapButton() end
         Print(db.showMinimap and "Minimap button shown." or "Minimap button hidden. /dbb minimap brings it back.")
+    elseif cmd == "welcome" then
+        if DBB.ShowWelcome then DBB:ShowWelcome() end
+    elseif cmd == "queue" then
+        if DBB.QueueReport then DBB:QueueReport() end
     elseif cmd == "names" then
         NameReport("player")
         NameReport("target")

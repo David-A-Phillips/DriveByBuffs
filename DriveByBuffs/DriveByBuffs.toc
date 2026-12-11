@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Drive-By Buffs Forever
 ## Notes: Counts the buffs you give to (and get from) strangers outside your group. Leaderboards for nearby players, your guild and friends.
-## Version: 0.5.0
+## Version: 0.6.0
 ## Author: David-A-Phillips
 ## X-License: GPL-3.0
 ## SavedVariables: DriveByBuffsDB
@@ -20,4 +20,7 @@ Leaderboard.lua
 Buffery.lua
 Minimap.lua
 Inspect.lua
+Queue.lua
+Thanks.lua
+Welcome.lua
 Options.lua

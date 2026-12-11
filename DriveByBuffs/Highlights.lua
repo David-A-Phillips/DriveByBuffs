@@ -181,8 +181,13 @@ local function UpNext(stats, n)
 end
 
 table.insert(DBB.PAGES, { key = "highlights", title = "Highlights", build = function(parent, width)
+    -- Character portrait next to the name
+    local portrait = parent:CreateTexture(nil, "ARTWORK")
+    portrait:SetSize(38, 38)
+    portrait:SetPoint("TOPLEFT", 8, -2)
+
     local who = UI.Label(parent, "", "GameFontNormalLarge")
-    who:SetPoint("TOPLEFT", 8, -8)
+    who:SetPoint("TOPLEFT", portrait, "TOPRIGHT", 10, -2)
     local sub = UI.Label(parent, "", "GameFontDisableSmall")
     sub:SetPoint("TOPLEFT", who, "BOTTOMLEFT", 0, -3)
 
@@ -326,6 +331,7 @@ table.insert(DBB.PAGES, { key = "highlights", title = "Highlights", build = func
     return function()
         local s = DBB.cdb
         local me = DBB:MyRecord()
+        if SetPortraitTexture then pcall(SetPortraitTexture, portrait, "player") end
         who:SetText(DBB.ClassColored(me.name or UnitName("player"), me.class))
         local guild = GetGuildInfo("player")
         sub:SetText(string.format("Level %d%s", UnitLevel("player"), guild and ("  -  <" .. guild .. ">") or ""))
@@ -338,9 +344,10 @@ table.insert(DBB.PAGES, { key = "highlights", title = "Highlights", build = func
         local streak = (s.dayStreak and s.dayStreak.d >= today - 1) and s.dayStreak.s or 0
         local bg, br = DBB.BufferyCounts(s)
         local parts = {
-            string.format("|cffffd100%s|r different players buffed", DBB.Commas(s.uniqueGiven or 0)),
+            string.format("|cffffd100%s|r players buffed", DBB.Commas(s.uniqueGiven or 0)),
             string.format("|cffffd100%d|r %s in a row (best %d)", streak, streak == 1 and "day" or "days", s.bestDayStreak or 0),
             string.format("Buffery: |cffffd100%d|r given, |cffffd100%d|r gotten", bg, br),
+            string.format("|cffffd100%s|r %s", DBB.Commas(s.lifetime.thanks or 0), (s.lifetime.thanks or 0) == 1 and "thank-you" or "thank-yous"),
         }
         extras:SetText(table.concat(parts, "   |cff666666-|r   "))
 
